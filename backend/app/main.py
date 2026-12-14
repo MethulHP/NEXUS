@@ -1,7 +1,6 @@
 
 from fastapi import FastAPI
-
-from app.api.routes import health, query
+from app.api.routes import health, query, documents
 
 app = FastAPI(
     title="NEXUS API",
@@ -11,6 +10,7 @@ app = FastAPI(
 
 app.include_router(health.router, prefix="/api/v1")
 app.include_router(query.router, prefix="/api/v1")
+app.include_router(documents.router, prefix="/api/v1")
 
 
 @app.get("/")
