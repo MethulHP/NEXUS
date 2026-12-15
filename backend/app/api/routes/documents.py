@@ -1,5 +1,8 @@
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, HTTPException, UploadFile , Depends
+from sqlalchemy.orm import Session
+
+from app.db.database import get_db
 
 from app.schemas.document import DocumentUploadResponse
 from app.services.ingestion_service import (
@@ -11,15 +14,13 @@ from app.services.ingestion_service import (
 
 router = APIRouter()
 
-
-@router.post(
-    "/documents/upload",
-    response_model=DocumentUploadResponse
-)
-async def upload_document(file: UploadFile = File(...)):
-
+@router.post("/documents/upload", response_model=DocumentUploadResponse)
+async def upload_document(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db)
+):
     try:
-        result = await store_document(file)
+        result = await store_document(file, db)
         return result
 
     except UnsupportedFileTypeError as error:

@@ -3,17 +3,17 @@ from pathlib import Path
 from uuid import uuid4
 
 from fastapi import UploadFile
+from requests import Session
+from sqlalchemy.orm import Session
+
 from app.services.extraction_service import extract_document
 from app.services.chunking_service import create_document_chunks
+from app.services.database_service import save_document_and_chunks
 
 
-# Supported document formats
 ALLOWED_EXTENSIONS = {".pdf", ".txt", ".md"}
-
-# Maximum upload size: 10 MB
 MAX_FILE_SIZE = 10 * 1024 * 1024
 
-# Storage location: backend/data/documents/
 STORAGE_DIR = Path(__file__).resolve().parents[2] / "data" / "documents"
 
 
@@ -29,72 +29,98 @@ class EmptyFileError(Exception):
     pass
 
 
-async def store_document(file: UploadFile) -> dict:
+async def store_document(file: UploadFile , db: Session) -> dict:
+
     original_filename = Path(file.filename or "").name
     extension = Path(original_filename).suffix.lower()
 
-    # Validate the file extension
     if extension not in ALLOWED_EXTENSIONS:
         raise UnsupportedFileTypeError(
-            "Only PDF, TXT and Markdown files are supported."
+            f"Unsupported file type: {extension}"
         )
 
-    # Create the storage directory if it doesn't exist
     STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 
-    # Generate a unique filename to avoid overwriting files
     document_id = str(uuid4())
-    stored_filename = f"{document_id}{extension}"
 
+    stored_filename = f"{document_id}{extension}"
     destination = STORAGE_DIR / stored_filename
 
     total_size = 0
 
     try:
-        # Read and save the file in 1 MB chunks
-        with destination.open("wb") as buffer:
-            while True:
-                chunk = await file.read(1024 * 1024)
 
-                if not chunk:
+        with destination.open("wb") as buffer:
+
+            while True:
+
+                file_chunk = await file.read(1024 * 1024)
+
+                if not file_chunk:
                     break
 
-                total_size += len(chunk)
+                total_size += len(file_chunk)
 
                 if total_size > MAX_FILE_SIZE:
                     raise FileTooLargeError(
-                        "File size exceeds the 10 MB limit."
+                        "File exceeds the 10 MB size limit."
                     )
 
-                buffer.write(chunk)
+                buffer.write(file_chunk)
 
-        # Reject empty files
         if total_size == 0:
-            raise EmptyFileError("The uploaded file is empty.")
+            raise EmptyFileError("Uploaded file is empty.")
 
-        extracted_pages = extract_document(destination)
+        # Step 1: Extract text into LangChain Documents
+        extracted_documents = extract_document(
+            destination,
+            document_id,
+            original_filename
+        )
 
+        if not extracted_documents:
+            raise ValueError(
+                "No readable text could be extracted from the document."
+            )
+
+        # Step 2: Calculate extracted characters
         characters_extracted = sum(
-           len(page["text"])
-           for page in extracted_pages
-)
+            len(document.page_content)
+            for document in extracted_documents
+        )
 
-        document_chunks = create_document_chunks(extracted_pages)
+        # Step 3: Split documents into chunks
+        document_chunks = create_document_chunks(
+            extracted_documents
+        )
 
-        chunk_count = len(document_chunks)
+        # Prepare document information for PostgreSQL
+        document_data = {
+            "document_id": document_id,
+            "filename": original_filename,
+            "file_type": extension,
+            "size_bytes": total_size
+        }
+
+        # Save document and chunks into PostgreSQL
+        save_document_and_chunks(
+            db,
+            document_data,
+            document_chunks
+        )
+
+       
+        return {
+            "document_id": document_id,
+            "filename": original_filename,
+            "file_type": extension,
+            "size_bytes": total_size,
+            "status": "uploaded",
+            "extracted_sections": len(extracted_documents),
+            "characters_extracted": characters_extracted,
+            "chunk_count": len(document_chunks)
+        }
 
     except Exception:
-        # Remove incomplete files if something goes wrong
         destination.unlink(missing_ok=True)
         raise
-
-    return {
-        "document_id": document_id,
-        "filename": original_filename,
-        "file_type": extension,
-        "size_bytes": total_size,
-        "status": "uploaded",
-        "extracted_sections": len(extracted_pages),
-        "characters_extracted": characters_extracted,
-         "chunk_count": chunk_count,
-    }
