@@ -9,3 +9,4 @@ class DocumentUploadResponse(BaseModel):
     status: str
     extracted_sections: int
     characters_extracted: int
+    chunk_count: int

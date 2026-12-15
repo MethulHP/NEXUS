@@ -4,6 +4,7 @@ from uuid import uuid4
 
 from fastapi import UploadFile
 from app.services.extraction_service import extract_document
+from app.services.chunking_service import create_document_chunks
 
 
 # Supported document formats
@@ -78,6 +79,10 @@ async def store_document(file: UploadFile) -> dict:
            for page in extracted_pages
 )
 
+        document_chunks = create_document_chunks(extracted_pages)
+
+        chunk_count = len(document_chunks)
+
     except Exception:
         # Remove incomplete files if something goes wrong
         destination.unlink(missing_ok=True)
@@ -91,4 +96,5 @@ async def store_document(file: UploadFile) -> dict:
         "status": "uploaded",
         "extracted_sections": len(extracted_pages),
         "characters_extracted": characters_extracted,
+         "chunk_count": chunk_count,
     }
