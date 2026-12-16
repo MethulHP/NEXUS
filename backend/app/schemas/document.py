@@ -1,3 +1,5 @@
+
+from datetime import datetime
 from pydantic import BaseModel
 
 
@@ -11,7 +13,17 @@ class DocumentUploadResponse(BaseModel):
     characters_extracted: int
     chunk_count: int
 
+
+class DocumentResponse(BaseModel):
+    id: str
+    filename: str
+    file_type: str
+    size_bytes: int
+    created_at: datetime
+    chunk_count: int
+
     model_config = {"from_attributes": True}
+
 
 class DocumentChunkResponse(BaseModel):
     id: str
