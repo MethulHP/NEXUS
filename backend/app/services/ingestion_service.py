@@ -3,9 +3,8 @@ from pathlib import Path
 from uuid import uuid4
 
 from fastapi import UploadFile
-from requests import Session
 from sqlalchemy.orm import Session
-
+from app.services.embedding_service import get_embedding_service
 from app.services.extraction_service import extract_document
 from app.services.chunking_service import create_document_chunks
 from app.services.database_service import save_document_and_chunks
@@ -93,6 +92,19 @@ async def store_document(file: UploadFile , db: Session) -> dict:
         document_chunks = create_document_chunks(
             extracted_documents
         )
+
+         # Step 4: Generate embeddings for document chunks
+        embedding_service = get_embedding_service()
+
+        chunk_texts = [
+            chunk["content"]
+            for chunk in document_chunks
+        ]
+
+        embeddings = embedding_service.embed_documents(chunk_texts)
+
+        for chunk, embedding in zip(document_chunks, embeddings):
+            chunk["embedding"] = embedding
 
         # Prepare document information for PostgreSQL
         document_data = {

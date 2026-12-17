@@ -31,7 +31,8 @@ def save_document_and_chunks(
                 chunk_index=chunk_data["chunk_index"],
                 page=chunk_data["page"],
                 content=chunk_data["content"],
-                character_count=chunk_data["character_count"]
+                character_count=chunk_data["character_count"],
+                embedding=chunk_data.get("embedding")
             )
 
             db.add(chunk)
