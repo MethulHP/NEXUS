@@ -1,12 +1,13 @@
 
 from sqlalchemy import String, Integer, Text, ForeignKey
 from sqlalchemy.orm import relationship, Mapped, mapped_column
-
+from pgvector.sqlalchemy import Vector
 from app.db.database import Base
 
 
 class DocumentChunk(Base):
     __tablename__ = "document_chunks"
+    
 
     id: Mapped[str] = mapped_column(
         String(36),
@@ -39,6 +40,11 @@ class DocumentChunk(Base):
         Integer,
         nullable=False
     )
+    
+    embedding: Mapped[list[float] | None] = mapped_column(
+    Vector(384),
+    nullable=True
+)
 
     document: Mapped["Document"] = relationship(
         back_populates="chunks"

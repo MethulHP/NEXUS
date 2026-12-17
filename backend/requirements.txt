@@ -7,3 +7,5 @@ langchain-text-splitters
 sqlalchemy
 psycopg[binary]
 python-dotenv
+sentence-transformers
+pgvector
