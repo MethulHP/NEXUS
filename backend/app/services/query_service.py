@@ -1,127 +1,121 @@
 
-from sqlalchemy import select, func
 from sqlalchemy.orm import Session
+from langsmith import traceable
 
 from app.schemas.query import (
     QueryRequest,
     QueryResponse,
     RetrievedSource
 )
-from app.models.document import Document
-from app.models.document_chunk import DocumentChunk
+
 from app.services.embedding_service import get_embedding_service
+from app.services.retrieval_service import (
+    semantic_search,
+    keyword_search,
+    reciprocal_rank_fusion
+)
+from app.services.reranking_service import get_reranking_service
 from app.services.llm_service import generate_answer
 
 
-RETRIEVAL_LIMIT = 20
 FINAL_RESULT_LIMIT = 5
-RRF_K = 60
 
 
+def _process_query_inputs(inputs: dict) -> dict:
+    request = inputs.get("request")
+
+    return {
+        "question": request.question if request else ""
+    }
+
+
+@traceable(
+    name="NEXUS Query",
+    run_type="chain",
+    process_inputs=_process_query_inputs
+)
 def process_query(
     request: QueryRequest,
     db: Session
 ) -> QueryResponse:
 
-    # 1. Generate an embedding for the user's question
+    # 1. Generate the question embedding
     embedding_service = get_embedding_service()
-    query_embedding = embedding_service.embed_query(request.question)
 
-    # 2. Semantic search using pgvector
-    distance = DocumentChunk.embedding.cosine_distance(query_embedding)
-
-    semantic_statement = (
-        select(DocumentChunk, Document.filename)
-        .join(Document, Document.id == DocumentChunk.document_id)
-        .where(DocumentChunk.embedding.is_not(None))
-        .order_by(distance)
-        .limit(RETRIEVAL_LIMIT)
-    )
-
-    semantic_results = db.execute(semantic_statement).all()
-
-    # 3. Keyword search using PostgreSQL full-text search
-    search_query = func.plainto_tsquery(
-        "english",
+    query_embedding = embedding_service.embed_query(
         request.question
     )
 
-    search_vector = func.to_tsvector(
-        "english",
-        DocumentChunk.content
+    # 2. Run semantic retrieval
+    semantic_results = semantic_search(
+        db,
+        request.question,
+        query_embedding
     )
 
-    keyword_rank = func.ts_rank_cd(
-        search_vector,
-        search_query
+    # 3. Run keyword retrieval
+    keyword_results = keyword_search(
+        db,
+        request.question
     )
 
-    keyword_statement = (
-        select(DocumentChunk, Document.filename)
-        .join(Document, Document.id == DocumentChunk.document_id)
-        .where(search_vector.op("@@")(search_query))
-        .order_by(keyword_rank.desc())
-        .limit(RETRIEVAL_LIMIT)
+    # 4. Combine rankings using RRF
+    candidate_results = reciprocal_rank_fusion(
+        semantic_results,
+        keyword_results
     )
 
-    keyword_results = db.execute(keyword_statement).all()
+    # 5. Rerank candidates using the Cross-Encoder
+    reranking_service = get_reranking_service()
 
-    # 4. Combine both result lists using Reciprocal Rank Fusion
-    combined_results = {}
+    candidate_texts = [
+        item["content"]
+        for item in candidate_results
+    ]
 
-    for rank, row in enumerate(semantic_results, start=1):
-        chunk, filename = row
+    reranking_scores = reranking_service.rerank(
+        request.question,
+        candidate_texts
+    )
 
-        combined_results[chunk.id] = {
-            "chunk": chunk,
-            "filename": filename,
-            "score": 1 / (RRF_K + rank)
-        }
+    for item, score in zip(candidate_results, reranking_scores):
+        item["reranking_score"] = float(score)
 
-    for rank, row in enumerate(keyword_results, start=1):
-        chunk, filename = row
-
-        if chunk.id in combined_results:
-            combined_results[chunk.id]["score"] += (
-                1 / (RRF_K + rank)
-            )
-        else:
-            combined_results[chunk.id] = {
-                "chunk": chunk,
-                "filename": filename,
-                "score": 1 / (RRF_K + rank)
-            }
-
-    # 5. Sort and select the highest-ranked chunks
     ranked_results = sorted(
-        combined_results.values(),
-        key=lambda item: item["score"],
+        candidate_results,
+        key=lambda item: item["reranking_score"],
         reverse=True
     )[:FINAL_RESULT_LIMIT]
 
+    # 6. Prepare source references
     sources = [
         RetrievedSource(
-            document_id=item["chunk"].document_id,
+            document_id=item["document_id"],
             filename=item["filename"],
-            chunk_index=item["chunk"].chunk_index,
-            page=item["chunk"].page,
-            content=item["chunk"].content,
-            retrieval_score=item["score"]
+            chunk_index=item["chunk_index"],
+            page=item["page"],
+            content=item["content"],
+            retrieval_score=item["reranking_score"]
         )
         for item in ranked_results
     ]
 
-    # 6. Return the retrieved evidence
+    # 7. Generate an answer using Gemini
     if sources:
-      answer = generate_answer(
-        request.question,
-        sources
-      )
-      status = "answered"
+
+        answer = generate_answer(
+            request.question,
+            sources
+        )
+
+        status = "answered"
+
     else:
+
         answer = "No relevant engineering knowledge was found."
         status = "no_results"
 
+    # 8. Return the final response
     return QueryResponse(
         question=request.question,
         answer=answer,

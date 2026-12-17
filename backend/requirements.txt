@@ -10,3 +10,4 @@ python-dotenv
 sentence-transformers
 pgvector
 langchain-google-genai
+langsmith

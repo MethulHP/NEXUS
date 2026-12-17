@@ -1,9 +1,10 @@
 
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
-from pathlib import Path
 from langchain_google_genai import ChatGoogleGenerativeAI
+from langsmith import traceable
 
 
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
@@ -11,10 +12,13 @@ load_dotenv(ENV_FILE)
 
 
 def get_llm():
+
     api_key = os.getenv("GEMINI_API_KEY")
 
     if not api_key:
-        raise ValueError("GEMINI_API_KEY is missing from .env")
+        raise ValueError(
+            "GEMINI_API_KEY is missing from .env"
+        )
 
     model_name = os.getenv(
         "GEMINI_MODEL",
@@ -24,12 +28,16 @@ def get_llm():
     return ChatGoogleGenerativeAI(
         model=model_name,
         api_key=api_key,
-        temperature=0.2,
         max_retries=2
     )
 
 
+@traceable(
+    name="Gemini Answer Generation",
+    run_type="chain"
+)
 def generate_answer(question: str, sources: list) -> str:
+
     llm = get_llm()
 
     context = "\n\n".join(
