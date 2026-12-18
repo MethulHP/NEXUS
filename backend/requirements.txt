@@ -11,3 +11,5 @@ sentence-transformers
 pgvector
 langchain-google-genai
 langsmith
+neo4j
+truststore
