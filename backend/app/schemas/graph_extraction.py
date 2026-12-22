@@ -10,7 +10,11 @@ EntityType = Literal[
     "Database",
     "Component",
     "Technology",
+    "Configuration",
+    "Deployment",
+    "Infrastructure",
 ]
+
 
 RelationshipType = Literal[
     "EXPOSES",
@@ -32,15 +36,24 @@ class ExtractedEntity(BaseModel):
     entity_type: EntityType
 
     name: str = Field(
-        description="The actual name of the engineering entity."
+        description="Specific technical name of the engineering entity."
     )
 
     description: str | None = None
-
     version: str | None = None
     status: str | None = None
+
+    # API-specific properties
     method: str | None = None
     path: str | None = None
+
+    # Configuration-specific properties
+    configuration_key: str | None = None
+    configuration_value: str | None = None
+    environment: str | None = None
+
+    # Deployment and infrastructure properties
+    platform: str | None = None
 
 
 class ExtractedRelationship(BaseModel):
@@ -51,13 +64,13 @@ class ExtractedRelationship(BaseModel):
     confidence: float = Field(
         ge=0.0,
         le=1.0,
-        description="Confidence that the source document supports this relationship."
+        description=(
+            "Confidence that the source document supports "
+            "this relationship."
+        ),
     )
 
 
 class GraphExtraction(BaseModel):
     entities: list[ExtractedEntity] = Field(default_factory=list)
-
-    relationships: list[ExtractedRelationship] = Field(
-        default_factory=list
-    )
+    relationships: list[ExtractedRelationship] = Field(default_factory=list)

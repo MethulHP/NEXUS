@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 
 from dotenv import load_dotenv
-from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_cloudflare import ChatCloudflareWorkersAI
 from langsmith import traceable
 
 
@@ -13,27 +13,28 @@ load_dotenv(ENV_FILE)
 
 def get_llm():
 
-    api_key = os.getenv("GEMINI_API_KEY")
+    account_id = os.getenv("CLOUDFLARE_ACCOUNT_ID")
+    api_token = os.getenv("CLOUDFLARE_API_TOKEN")
 
-    if not api_key:
+    if not account_id or not api_token:
         raise ValueError(
-            "GEMINI_API_KEY is missing from .env"
+            "Cloudflare credentials are missing from backend/.env"
         )
 
     model_name = os.getenv(
-        "GEMINI_MODEL",
-        "gemini-3.8-flash"
+        "CLOUDFLARE_MODEL",
+        "@cf/meta/llama-3.1-8b-instruct"
     )
 
-    return ChatGoogleGenerativeAI(
+    return ChatCloudflareWorkersAI(
+        account_id=account_id,
+        api_token=api_token,
         model=model_name,
-        api_key=api_key,
-        max_retries=2
     )
 
 
 @traceable(
-    name="Gemini Answer Generation",
+    name="Cloudflare Answer Generation",
     run_type="chain"
 )
 def generate_answer(question: str, sources: list) -> str:

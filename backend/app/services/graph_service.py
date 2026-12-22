@@ -13,6 +13,9 @@ ENTITY_LABELS = {
     "Database",
     "Component",
     "Technology",
+    "Configuration",
+    "Deployment",
+    "Infrastructure",
 }
 
 # Only these relationship types can be created.
