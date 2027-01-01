@@ -48,11 +48,12 @@ def _validate_properties(properties: dict | None) -> dict:
     if not isinstance(properties, dict):
         raise ValueError("Properties must be a dictionary")
 
-    # The graph service controls the node ID.
+    # The graph service controls the node ID. Skip None values so
+    # Cypher SET += does not delete existing stored properties.
     clean_properties = {
         key: value
         for key, value in properties.items()
-        if key != "id"
+        if key != "id" and value is not None
     }
 
     return clean_properties
@@ -140,11 +141,14 @@ def create_relationship(
     target_type: str,
     target_id: str,
     properties: dict | None = None,
+    evidence_id: str | None = None,
 ) -> dict:
     """
     Connect two existing graph nodes.
 
     Both nodes must exist before the relationship is created.
+    If evidence_id is provided, the referenced Evidence node must exist
+    and its ID is appended to the relationship's deduplicated evidence_ids list.
     """
 
     _validate_entity_type(source_type)
@@ -155,20 +159,45 @@ def create_relationship(
             f"Unsupported relationship type: {relationship_type}"
         )
 
+    if relationship_type == "SUPPORTED_BY":
+        raise ValueError(
+            "Use link_entity_to_evidence() to create SUPPORTED_BY relationships"
+        )
+
     if not source_id or not target_id:
         raise ValueError("Source and target IDs are required")
+
+    if evidence_id is not None and not evidence_id.strip():
+        raise ValueError("Evidence ID cannot be empty when provided")
 
     clean_properties = _validate_properties(properties)
 
     driver = get_neo4j_driver()
 
-    query = f"""
-    MATCH (source:{source_type} {{id: $source_id}})
-    MATCH (target:{target_type} {{id: $target_id}})
-    MERGE (source)-[relationship:{relationship_type}]->(target)
-    SET relationship += $properties
-    RETURN type(relationship) AS relationship_type
-    """
+    if evidence_id is not None:
+        query = f"""
+        MATCH (source:{source_type} {{id: $source_id}})
+        MATCH (target:{target_type} {{id: $target_id}})
+        MATCH (evidence:Evidence {{id: $evidence_id}})
+        MERGE (source)-[relationship:{relationship_type}]->(target)
+        SET relationship += $properties
+        SET relationship.evidence_ids = CASE
+            WHEN $evidence_id IN coalesce(relationship.evidence_ids, [])
+                THEN relationship.evidence_ids
+            ELSE coalesce(relationship.evidence_ids, []) + [$evidence_id]
+        END
+        RETURN type(relationship) AS relationship_type,
+               relationship.evidence_ids AS evidence_ids
+        """
+    else:
+        query = f"""
+        MATCH (source:{source_type} {{id: $source_id}})
+        MATCH (target:{target_type} {{id: $target_id}})
+        MERGE (source)-[relationship:{relationship_type}]->(target)
+        SET relationship += $properties
+        RETURN type(relationship) AS relationship_type,
+               coalesce(relationship.evidence_ids, []) AS evidence_ids
+        """
 
     with driver.session(database=_get_database()) as session:
         result = session.run(
@@ -176,9 +205,15 @@ def create_relationship(
             source_id=source_id,
             target_id=target_id,
             properties=clean_properties,
+            evidence_id=evidence_id,
         ).single()
 
     if result is None:
+        if evidence_id is not None:
+            raise ValueError(
+                "Could not create relationship. "
+                "Check that source, target, and evidence nodes exist."
+            )
         raise ValueError(
             "Could not create relationship. "
             "Check that both source and target nodes exist."
@@ -188,6 +223,7 @@ def create_relationship(
         "source_id": source_id,
         "relationship": result["relationship_type"],
         "target_id": target_id,
+        "evidence_ids": result["evidence_ids"],
     }
 
 
@@ -237,27 +273,41 @@ def link_entity_to_evidence(
 
 def get_graph_summary() -> dict:
     """
-    Return the number of nodes grouped by their labels.
+    Return the number of nodes grouped by their labels and
+    relationships grouped by their types.
     """
 
     driver: Driver = get_neo4j_driver()
 
-    query = """
+    node_query = """
     MATCH (node)
     UNWIND labels(node) AS label
     RETURN label, count(node) AS count
     ORDER BY label
     """
 
-    with driver.session(database=_get_database()) as session:
-        records = session.run(query)
+    rel_query = """
+    MATCH ()-[rel]->()
+    RETURN type(rel) AS rel_type, count(rel) AS count
+    ORDER BY rel_type
+    """
 
+    with driver.session(database=_get_database()) as session:
+        node_records = session.run(node_query)
         node_counts = {
             record["label"]: record["count"]
-            for record in records
+            for record in node_records
+        }
+
+        rel_records = session.run(rel_query)
+        relationship_counts = {
+            record["rel_type"]: record["count"]
+            for record in rel_records
         }
 
     return {
         "node_counts": node_counts,
         "total_nodes": sum(node_counts.values()),
+        "relationship_counts": relationship_counts,
+        "total_relationships": sum(relationship_counts.values()),
     }

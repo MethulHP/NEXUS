@@ -46,7 +46,7 @@ def main():
 
     print(f"Selected document: {chunk_data['filename']}")
     print(f"Selected chunk: {chunk_data['chunk_id']}")
-    print("Sending chunk to Gemini for extraction...")
+    print("Sending chunk to Cloudflare Workers AI for extraction...")
 
     print("\n--- CHUNK CONTENT ---")
     print(chunk_data["content"])

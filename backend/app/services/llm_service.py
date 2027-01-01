@@ -11,7 +11,10 @@ ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 load_dotenv(ENV_FILE)
 
 
-def get_llm():
+def get_llm(
+    temperature: float | None = None,
+    max_tokens: int | None = None,
+):
 
     account_id = os.getenv("CLOUDFLARE_ACCOUNT_ID")
     api_token = os.getenv("CLOUDFLARE_API_TOKEN")
@@ -26,11 +29,19 @@ def get_llm():
         "@cf/meta/llama-3.1-8b-instruct"
     )
 
-    return ChatCloudflareWorkersAI(
-        account_id=account_id,
-        api_token=api_token,
-        model=model_name,
-    )
+    kwargs = {
+        "account_id": account_id,
+        "api_token": api_token,
+        "model": model_name,
+    }
+
+    if temperature is not None:
+        kwargs["temperature"] = temperature
+
+    if max_tokens is not None:
+        kwargs["max_tokens"] = max_tokens
+
+    return ChatCloudflareWorkersAI(**kwargs)
 
 
 @traceable(

@@ -18,17 +18,28 @@ load_dotenv(ENV_FILE)
 
 @lru_cache(maxsize=1)
 def get_neo4j_driver():
-    uri = os.getenv("NEO4J_URI")
-    username = os.getenv("NEO4J_USERNAME")
-    password = os.getenv("NEO4J_PASSWORD")
+    uri = (os.getenv("NEO4J_URI") or "").strip()
+    username = (os.getenv("NEO4J_USERNAME") or "").strip()
+    password = os.getenv("NEO4J_PASSWORD") or ""
 
     if not all([uri, username, password]):
         raise ValueError("Neo4j credentials are missing from .env")
 
     return GraphDatabase.driver(
         uri,
-        auth=(username, password)
+        auth=(username, password),
+        connection_timeout=10.0,
     )
+
+
+def close_neo4j_driver():
+    """Close the cached Neo4j driver and clear its cache entry."""
+    if get_neo4j_driver.cache_info().currsize:
+        driver = get_neo4j_driver()
+        try:
+            driver.close()
+        finally:
+            get_neo4j_driver.cache_clear()
 
 
 def verify_neo4j_connection():
@@ -37,5 +48,5 @@ def verify_neo4j_connection():
 
     return {
         "connected": True,
-        "database": os.getenv("NEO4J_DATABASE", "neo4j")
+        "database": (os.getenv("NEO4J_DATABASE") or "neo4j").strip(),
     }

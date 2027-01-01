@@ -30,6 +30,21 @@ GRAPH_CONSTRAINTS = [
     REQUIRE n.id IS UNIQUE
     """,
     """
+    CREATE CONSTRAINT configuration_id_unique IF NOT EXISTS
+    FOR (n:Configuration)
+    REQUIRE n.id IS UNIQUE
+    """,
+    """
+    CREATE CONSTRAINT deployment_id_unique IF NOT EXISTS
+    FOR (n:Deployment)
+    REQUIRE n.id IS UNIQUE
+    """,
+    """
+    CREATE CONSTRAINT infrastructure_id_unique IF NOT EXISTS
+    FOR (n:Infrastructure)
+    REQUIRE n.id IS UNIQUE
+    """,
+    """
     CREATE CONSTRAINT evidence_id_unique IF NOT EXISTS
     FOR (n:Evidence)
     REQUIRE n.id IS UNIQUE
